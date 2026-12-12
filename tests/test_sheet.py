@@ -15,6 +15,8 @@ class FakeWorksheet:
         self.rows = [list(sheet.HEADERS)]
 
     def get_all_values(self, value_render_option=None):
+        if value_render_option == "FORMULA":  # like Google: numbers come back as numbers
+            return [[int(c) if c.isdigit() else c for c in r] for r in self.rows]
         return [list(r) for r in self.rows]
 
     def append_rows(self, rows, value_input_option=None, table_range=None):
@@ -96,6 +98,17 @@ def test_shifted_row_is_rewritten_in_place(conn):
     sheet.sync(conn, ws, NOW)
     assert len(ws.rows) == 2 and ws.rows[1][0] == str(a) and ws.rows[1][7] == "Sent" and ws.rows[1][11] == ""
     assert conn.execute("SELECT status FROM pk_leads WHERE id = ?", (a,)).fetchone()[0] == "sent"
+
+
+def test_the_real_sheet_two_leads_shifted_right_and_duplicated(conn):
+    a, b = ready(conn, "a"), ready(conn, "b")
+    ws = FakeWorksheet()
+    sheet.sync(conn, ws, NOW)
+    shifted = [[""] + r for r in ws.rows[1:]]
+    ws.rows[1:] = shifted + [list(r) for r in shifted]  # as on Murtaza's sheet: rows 2-5, IDs in column B
+    counts = sheet.sync(conn, ws, NOW)
+    assert [r[0] for r in ws.rows[1:]] == [str(a), str(b)] and counts["added"] == 0
+    assert all(r[7] == "To send" and r[11:] in ([], [""]) for r in ws.rows[1:])
 
 
 def test_old_duplicate_is_merged_into_the_row_with_the_id(conn):

@@ -151,7 +151,7 @@ def _repair(conn: sqlite3.Connection, ws, rows: list) -> bool:
     updates, deletes = [], []
     for i in blank:
         r = rows[i - 1]
-        f = " ".join(formulas[i - 1]) if i - 1 < len(formulas) else ""
+        f = " ".join(map(str, formulas[i - 1])) if i - 1 < len(formulas) else ""  # numbers come back as int
         found = [x for x in with_demo if x["demo_url"] in f or quote(x["demo_url"]) in f]
         if len(found) != 1:
             cells = {c.strip() for c in r}
