@@ -4,3 +4,4 @@ data/
 logs/
 __pycache__/
 .pytest_cache/
+skills/impeccable/scripts/bin/

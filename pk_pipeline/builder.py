@@ -20,9 +20,21 @@ log = logging.getLogger(__name__)
 PK_MODEL = "sonnet"  # one-page sites don't need the largest model; change after reviewing the first demos
 COMPANY_URL = "https://nodeformlabs.co.uk"
 TEMPLATE = Path(__file__).with_name("build_prompt_pk.md")
+PRODUCT = Path(__file__).with_name("product_pk.md")
+# The design skill the Nodeform Labs website was built with, vendored from NodeForm_Labs_Website.
+SKILL = Path(__file__).resolve().parent.parent / "skills" / "impeccable"
+LAUNCHER = ".claude/skills/impeccable/scripts/impeccable"
+# The design-detector hooks from NodeForm_Labs_Website/.claude/settings.local.json.
+_HOOK = f'[ ! -f "${{CLAUDE_PROJECT_DIR}}/{LAUNCHER}" ] || "${{CLAUDE_PROJECT_DIR}}/{LAUNCHER}" hook'
+HOOKS = {"hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": _HOOK, "timeout": 5}]}],
+    "PostToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": _HOOK, "timeout": 5}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": _HOOK, "timeout": 30}]}],
+}}
+SITE_SUFFIXES = {".html", ".css", ".js"}  # only these, from the top of the build folder, are published
 # Fixed part of the notice bar every Nodeform demo carries (same as the UK demos).
 NOTICE = "Unofficial design concept by Nodeform Labs for "
-BUILD_TIMEOUT = 30 * 60
+BUILD_TIMEOUT = 45 * 60  # the design process (skill, roll, detector) takes longer than a plain build
 # Any of these makes `claude -p` bill API credits instead of the Pro subscription.
 BILLING_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
                 "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX")
@@ -101,11 +113,27 @@ def fill(template: str, values: dict) -> str:
     return template
 
 
+def values_for(lead) -> dict:
+    return {"NAME": lead["name"], "CATEGORY": lead["category"] or "", "AREA": lead["area"] or "",
+            "CITY": lead["city"] or "", "MAPS_URL": lead["maps_url"] or "", "WA_NUMBER": lead["wa_number"],
+            "SOCIAL_URL": lead["social_url"] or "(none)", "COMPANY_URL": COMPANY_URL}
+
+
 def prompt_for(lead) -> str:
-    return fill(TEMPLATE.read_text(), {
-        "NAME": lead["name"], "CATEGORY": lead["category"] or "", "AREA": lead["area"] or "",
-        "CITY": lead["city"] or "", "MAPS_URL": lead["maps_url"] or "", "WA_NUMBER": lead["wa_number"],
-        "SOCIAL_URL": lead["social_url"] or "(none)", "COMPANY_URL": COMPANY_URL})
+    return fill(TEMPLATE.read_text(), values_for(lead))
+
+
+def prepare(work: Path, lead) -> None:
+    """Give the build folder what the Nodeform Labs site had: the impeccable skill, its design hook, a PRODUCT.md."""
+    shutil.copytree(SKILL, work / ".claude" / "skills" / "impeccable")
+    (work / ".claude" / "settings.json").write_text(json.dumps(HOOKS, indent=2))
+    (work / ".impeccable").mkdir()
+    (work / ".impeccable" / "config.json").write_text('{"buildPath": "code"}\n')
+    (work / "PRODUCT.md").write_text(fill(PRODUCT.read_text(), values_for(lead)))
+
+
+def site_files(work: Path) -> list[Path]:
+    return sorted(p for p in work.iterdir() if p.is_file() and p.suffix in SITE_SUFFIXES)
 
 
 def check_site(site: Path, wa_number: str) -> list[str]:
@@ -124,7 +152,7 @@ def check_site(site: Path, wa_number: str) -> list[str]:
         problems.append("tracker found")
     if re.search(r"<form[^>]+action\s*=\s*[\"']?\s*https?:", html, re.I):
         problems.append("form posts to a URL")
-    if any(p.suffix.lower() in RASTER for p in site.rglob("*")):
+    if any(p.suffix.lower() in RASTER and not p.relative_to(site).parts[0].startswith(".") for p in site.rglob("*")):
         problems.append("image files in the site (demos use no photos)")
     return problems
 
@@ -154,8 +182,11 @@ def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: 
     work = logs / "work" / slug
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
+    prepare(work, lead)
     update_lead(conn, lead["id"], status="building")
-    args = ["--model", PK_MODEL, "--output-format", "stream-json", "--verbose", "--allowedTools", "Read,Write,Edit"]
+    # Bash only for the skill's own script, by relative or absolute path.
+    tools = f"Read,Write,Edit,Glob,Grep,Skill,Bash({LAUNCHER}:*),Bash(./{LAUNCHER}:*),Bash({work.resolve()}/{LAUNCHER}:*)"
+    args = ["--model", PK_MODEL, "--output-format", "stream-json", "--verbose", "--allowedTools", tools]
     try:
         code, out = claude(args, prompt_for(lead), cwd=work)
     except subprocess.TimeoutExpired:
@@ -181,7 +212,9 @@ def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: 
     if problems:
         return _fail(conn, lead, work, logs, stamp, "; ".join(problems), "fail")
 
-    shutil.copytree(work, demos / slug, dirs_exist_ok=True)
+    (demos / slug).mkdir(parents=True, exist_ok=True)
+    for f in site_files(work):
+        shutil.copy2(f, demos / slug / f.name)
     shutil.rmtree(work, ignore_errors=True)
     git(demos, "add", "--", slug)
     if subprocess.run(["git", "-C", str(demos), "diff", "--cached", "--quiet"]).returncode:
@@ -195,6 +228,7 @@ def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: 
 def _fail(conn, lead, work: Path, logs: Path, stamp: str, reason: str, outcome: str) -> str:
     failed = logs / "failed" / f"{work.name}-{stamp}"
     failed.parent.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(work / ".claude" / "skills", ignore_errors=True)  # a 2 MB copy of the skill; no need to keep it
     shutil.move(str(work), str(failed))
     update_lead(conn, lead["id"], status="build_failed", notes=reason, queued_at=None)
     log.warning("build failed for %s: %s", work.name, reason)

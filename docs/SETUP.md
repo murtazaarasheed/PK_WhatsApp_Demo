@@ -36,6 +36,16 @@ and open http://localhost:8502.
 - Check: `python3 -m pk_pipeline preflight` prints `ok`. Anything else: do not build.
 
 ## 5. Two demos by hand (plan §7 check)
+Each build is designed with the **impeccable** skill, the same design process as the Nodeform Labs website
+(vendored in `skills/impeccable/`). The build folder gets the skill, its design-detector hook and a `PRODUCT.md`
+for that business (`pk_pipeline/product_pk.md`); only `index.html`, `style.css` and `script.js` are published.
+Once, before the first build, fetch the skill's engine (it downloads from the skill's GitHub releases into
+`~/.impeccable` and checks its checksum):
+```bash
+skills/impeccable/scripts/impeccable engine-probe
+```
+- Check: it prints `impeccable-engine 0.1.19`. If it can't, builds still run, without the detector.
+
 ```bash
 python3 -m pk_pipeline build
 ```

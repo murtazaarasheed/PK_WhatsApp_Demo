@@ -12,7 +12,8 @@ phases in order and stop at each "Check".
 
 ## Layout
 - `pk_pipeline/usage.py` caps · `places.py` Google client · `leads.py` discovery · `builder.py` one demo build
-  (+ `build_prompt_pk.md`) · `runner.py` continuous builder · `sheet.py` Google Sheet · `expire.py` expiry and
+  (+ `build_prompt_pk.md`, per-lead `product_pk.md`, and the `skills/impeccable/` design skill vendored from
+  NodeForm_Labs_Website, without its Mac binary) · `runner.py` continuous builder · `sheet.py` Google Sheet · `expire.py` expiry and
   retention · `dashboard.py` Streamlit page · `__main__.py` CLI (`python -m pk_pipeline --help`).
 - `run_pk.sh`, `start_dashboard.sh`, `launchd/` run on the Mac. Mac setup steps: `docs/SETUP.md`.
 

@@ -9,14 +9,36 @@ website yet. Nodeform Labs ({{COMPANY_URL}}) publishes the demo to show the owne
 - WhatsApp / mobile: +{{WA_NUMBER}}
 - Social profile: {{SOCIAL_URL}}
 
-## Output
-Write the site into the current directory: `index.html`, `style.css` and, if needed, a small `script.js`
-(menu toggle and the like; no network calls). No other files, no image files. No build step, no frameworks, no
-external JavaScript. Fonts from Google Fonts are fine. Use inline SVG for icons.
+## Process: the Nodeform Labs design process (the impeccable skill)
+Design this site the way the Nodeform Labs website was designed: with the **impeccable** skill in
+`.claude/skills/impeccable/` (invoke it as `/impeccable`, or read its `SKILL.md`). `PRODUCT.md` in this folder is the
+product context for this business; `.impeccable/config.json` sets this build to code-led. This is a Persuade surface.
 
-## Branding
-There is no brand to copy. Choose a palette and type that suit the category and a Pakistani high-street audience.
-Use no photos at all. Use a typographic wordmark of the business name, never an invented logo.
+Nobody is watching this run, so adapt the skill's flow like this:
+1. Setup: run `.claude/skills/impeccable/scripts/impeccable context` once and follow it. Do not run `init`:
+   PRODUCT.md is complete.
+2. Follow `reference/new-work.md` for creating a new visual world, **but there is no user to ask**: skip the "ask"
+   step (PRODUCT.md and this prompt are the answers), never use AskUserQuestion, and never wait for input.
+3. Build the candidate list from this business's own world (its category, its city, Pakistan's streets, signage,
+   print and craft traditions), then run
+   `.claude/skills/impeccable/scripts/impeccable concept-seed --scope direction --mode persuade` and follow what it
+   prints. You lock the direction yourself: take the assigned direction, or a challenger that wins on both axes.
+   Do not render a decision page, start a server, open a browser, generate images or make comps.
+4. Record the direction contract in `.impeccable/brief.md`, then read `reference/craft-floor.md` and build
+   code-led with full commitment.
+5. There is no browser here: skip the screenshot rounds, the finish reviewer and the documenter. Instead run
+   `.claude/skills/impeccable/scripts/impeccable detect --json index.html style.css` once and fix what it finds.
+   The design hook also checks your edits as you go: act on its findings.
+6. If the impeccable script itself fails, carry on without it, following SKILL.md, new-work.md and craft-floor.md.
+
+Use the design guidelines, not the Nodeform Labs look: this site belongs to the business. Keep the work
+proportionate to a one-page demo; read only the skill references these steps name.
+
+## Output
+Write the site into this folder: `index.html`, `style.css` and, if needed, a small `script.js` (menu toggle and
+the like; no network calls). Only those files are published. No image files, no build step, no frameworks, no
+external JavaScript. Fonts from Google Fonts are fine. Use inline SVG for icons and imagery; use no photos at all.
+Use a typographic wordmark of the business name, never an invented logo.
 
 ## Content
 - Write fresh, friendly English copy based ONLY on the name, category and area.

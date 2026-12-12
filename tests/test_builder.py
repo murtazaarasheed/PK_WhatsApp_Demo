@@ -54,7 +54,7 @@ def test_child_env_drops_billing_vars(monkeypatch):
 def test_fill_and_prompt(conn):
     lead = conn.execute("SELECT * FROM pk_leads WHERE id = ?", (add_lead(conn),)).fetchone()
     text = builder.prompt_for(lead)
-    assert "Ali Salon" in text and "https://wa.me/923001234567" in text and "Use no photos at all" in text
+    assert "Ali Salon" in text and "https://wa.me/923001234567" in text and "no photos at all" in text and "impeccable" in text
     assert "Unofficial design concept by Nodeform Labs for Ali Salon. Not affiliated with or endorsed by Ali Salon." in text
     with pytest.raises(ValueError):
         builder.fill("{{NAME}} {{MISSING}}", {"NAME": "x"})
@@ -106,6 +106,28 @@ def test_good_build_commits_and_pushes(conn, repo, tmp_path, monkeypatch):
     assert row["status"] == "demo_ready" and row["demo_url"] == f"https://demo.example/ali-salon-{lead_id}/"
     assert builder.git(repo, "rev-parse", "HEAD") == builder.git(repo, "rev-parse", "@{u}")  # pushed
     assert (repo / f"ali-salon-{lead_id}" / "index.html").exists() and len(seen) == 1
+
+
+def test_build_folder_has_the_design_skill_and_only_the_site_is_published(conn, repo, tmp_path, monkeypatch):
+    setup = {}
+
+    def run(args, prompt, cwd=None, timeout=0):
+        setup.update(skill=(cwd / builder.LAUNCHER).is_file(), product=(cwd / "PRODUCT.md").read_text(),
+                     hooks=json.loads((cwd / ".claude" / "settings.json").read_text()), tools=args[args.index("--allowedTools") + 1])
+        (cwd / "index.html").write_text(GOOD_HTML)
+        (cwd / "style.css").write_text("body{}")
+        (cwd / ".impeccable" / "brief.md").write_text("contract")
+        return 0, f"{INIT_PRO}\n{result('RESULT: ok')}"
+    monkeypatch.setattr(builder, "claude", run)
+    lead_id = add_lead(conn)
+    lead = conn.execute("SELECT * FROM pk_leads WHERE id = ?", (lead_id,)).fetchone()
+    assert builder.build_one(conn, lead, repo, "https://demo.example", tmp_path / "logs") == "ok"
+    assert setup["skill"] and "Ali Salon" in setup["product"] and "{{" not in setup["product"]
+    assert {"SessionStart", "PostToolUse", "Stop"} <= set(setup["hooks"]["hooks"])
+    assert "Skill" in setup["tools"] and "Bash(.claude/skills/impeccable/scripts/impeccable:*)" in setup["tools"]
+    assert "Bash," not in setup["tools"]  # never unrestricted Bash
+    published = sorted(p.name for p in (repo / f"ali-salon-{lead_id}").iterdir())
+    assert published == ["index.html", "style.css"]
 
 
 def test_api_key_billing_fails_build_and_stops(conn, repo, tmp_path, monkeypatch):
