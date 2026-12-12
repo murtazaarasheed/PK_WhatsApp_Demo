@@ -1,3 +1,6 @@
 # Install with:  pip install -r requirements.txt
 requests>=2.31
+gspread>=6.0
+streamlit>=1.36
+pandas>=2.1
 pytest>=8.0

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>uk.co.nodeformlabs.demo-pk</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>__REPO__/run_pk.sh</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>__PATH__</string></dict>
+  <!-- 02:00 every day, and every 6 hours: restarts the builder after a crash or reboot (it exits if already running) -->
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StartInterval</key><integer>21600</integer>
+</dict>
+</plist>

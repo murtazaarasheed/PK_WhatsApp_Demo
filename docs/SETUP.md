@@ -1,0 +1,65 @@
+# Setting up the Pakistan pipeline on the Mac
+
+Everything runs on the Mac: searches, builds, git pushes, sheet sync. Do the steps in order and stop at each check.
+
+## 1. Install
+```bash
+git clone https://github.com/murtazaarasheed/PK_WhatsApp_Demo ~/Documents/PK_WhatsApp_Demo
+```
+```bash
+cd ~/Documents/PK_WhatsApp_Demo && python3 -m pip install -r requirements.txt
+```
+```bash
+cp .env.example .env
+```
+Fill in `.env`: `GOOGLE_MAPS_API_KEY`, `SALES_WORKFLOW_DB` (full path to Sales_Workflow's `data/sales_agent.db`),
+`DEMOS_REPO` (your local Nodeform_demos clone). Never put `ANTHROPIC_API_KEY` in it.
+
+## 2. Google free tier (plan §4)
+- Google Cloud Console → APIs & Services → Places API (New) → Quotas: *SearchTextRequest per day* = 40,
+  *GetPhotoMedia per day* = 40. Optional: a $1 budget alert on the billing account.
+- Check: `python3 -m pk_pipeline usage` prints `Google searches this month: N / 950 · photos: M / 950`
+  (N includes UK searches when `SALES_WORKFLOW_DB` is set).
+
+## 3. First real search (plan §5 check: one request)
+```bash
+python3 -m pk_pipeline discover --city Lahore --areas Gulberg --categories "beauty salon"
+```
+Check the counts it prints and that `usage` went up by exactly 1. Or use the web page:
+```bash
+./start_dashboard.sh
+```
+and open http://localhost:8502.
+
+## 4. Claude: Pro only, never credits (plan §7.5)
+- In your Claude account settings, turn **extra usage** off.
+- Check: `python3 -m pk_pipeline preflight` prints `ok`. Anything else: do not build.
+
+## 5. Two demos by hand (plan §7 check)
+```bash
+python3 -m pk_pipeline build
+```
+Run it twice. Open both demo links on a phone. Each log in `logs/builds/` must contain `"apiKeySource":"none"`.
+Failed builds are kept in `logs/failed/` with the reason in the lead's notes.
+
+## 6. Google Sheet (plan §8)
+1. Same Cloud project: enable **Google Sheets API**, create a **service account**, download its JSON key to
+   `secrets/sheets-sa.json`.
+2. Create the sheet "PK Leads – Nodeform", put its id in `.env` as `PK_SHEET_ID`, share it with the service account
+   email (Editor).
+3. `python3 -m pk_pipeline sheet-setup` (headers, Status dropdown, protected columns, How-to tab).
+4. Share the sheet with Khadeeja (Editor). Check: `python3 -m pk_pipeline sync` adds the two demos.
+
+## 7. Unattended running
+```bash
+launchd/install.sh
+```
+Installs the builder (02:00 and every 6 hours; it exits if already running) and the sheet sync (every 15 minutes).
+Start or stop the builder from the web page any time. Log: `logs/pk-run-DATE.log`.
+
+## 8. Expiry (plan §9)
+```bash
+python3 -m pk_pipeline expire --dry-run
+```
+When the list looks right, set `PK_EXPIRE_ENABLED=1` in `.env`; the builder then expires demos and blanks stale
+Google data once a day.
