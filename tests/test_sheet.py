@@ -14,7 +14,7 @@ class FakeWorksheet:
     def __init__(self):
         self.rows = [list(sheet.HEADERS)]
 
-    def get_all_values(self):
+    def get_all_values(self, value_render_option=None):
         return [list(r) for r in self.rows]
 
     def append_rows(self, rows, value_input_option=None, table_range=None):
@@ -23,7 +23,7 @@ class FakeWorksheet:
     def batch_update(self, updates, value_input_option=None):
         for u in updates:
             col, row = ord(u["range"][0]) - 65, int(u["range"][1:])
-            self.rows[row - 1][col] = u["values"][0][0]
+            self.rows[row - 1][col] = str(u["values"][0][0])
 
     def delete_rows(self, i):
         del self.rows[i - 1]
@@ -63,10 +63,24 @@ def test_repeated_sync_never_duplicates(conn):
 def test_row_without_lead_id_stops_sync(conn):
     ready(conn, "a")
     ws = FakeWorksheet()
-    ws.rows.append(["", "Ali Salon", "beauty salon"] + [""] * 8)  # e.g. shifted or pasted by hand
+    ws.rows.append(["", "Unknown Shop", "beauty salon"] + [""] * 8)  # e.g. pasted by hand: no such lead
     with pytest.raises(sheet.SheetError, match="row\\(s\\) 2 have no Lead ID"):
         sheet.sync(conn, ws, NOW)
     assert len(ws.rows) == 2  # nothing appended
+    ws.rows[1][1] = "Ali Salon"  # a name that matches one lead with a demo: its ID is filled in
+    assert sheet.sync(conn, ws, NOW)["added"] == 0 and ws.rows[1][0] == "1" and len(ws.rows) == 2
+
+
+def test_blank_lead_id_is_repaired_from_the_demo_link(conn):
+    a, b = ready(conn, "a"), ready(conn, "b")
+    ws = FakeWorksheet()
+    sheet.sync(conn, ws, NOW)
+    ws.set(a, "Status", "Sent")
+    for r in ws.rows[1:]:
+        r[0] = ""  # both IDs lost; both rows are "Ali Salon", so only the demo link tells them apart
+    counts = sheet.sync(conn, ws, NOW)
+    assert [r[0] for r in ws.rows[1:]] == [str(a), str(b)] and counts["added"] == 0 and counts["read_back"] == 1
+    assert conn.execute("SELECT status FROM pk_leads WHERE id = ?", (a,)).fetchone()[0] == "sent"
 
 
 def test_status_read_back_and_dnc(conn):

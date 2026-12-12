@@ -73,13 +73,15 @@ def sync(conn: sqlite3.Connection, ws, now: Optional[datetime] = None) -> dict:
     counts = dict(read_back=0, expired=0, deleted=0, added=0)
     updates, deletes, on_sheet = [], [], set()
     rows = ws.get_all_values()
+    updates += _repair_ids(conn, ws, rows)
     # A business row without a readable Lead ID can't be matched: it would be appended again and Khadeeja's
     # status (even "Do not contact") never read back. Refuse to sync until the sheet is fixed.
     bad = [(i, r[0]) for i, r in enumerate(rows[1:], start=2) if any(c.strip() for c in r[1:2]) and
            not r[0].strip().isdigit()]
     if bad:
         raise SheetError(f"Leads tab row(s) {', '.join(str(i) for i, _ in bad[:10])} have no Lead ID in column A "
-                         f"(found {bad[0][1]!r}). Nothing was synced. Fix or delete those rows, then sync again.")
+                         f"(found {bad[0][1]!r}) and it couldn't be worked out from the row. Nothing was synced. "
+                         f"Fix or delete those rows, then sync again.")
     for i, r in enumerate(rows[1:], start=2):
         r = r + [""] * (len(HEADERS) - len(r))
         if not r[0].strip().isdigit():
@@ -121,6 +123,31 @@ def sync(conn: sqlite3.Connection, ws, now: Optional[datetime] = None) -> dict:
         ws.append_rows(new, value_input_option="USER_ENTERED", table_range="A1")  # always start at column A
     counts["added"] = len(new)
     return counts
+
+
+def _repair_ids(conn: sqlite3.Connection, ws, rows: list) -> list:
+    """Fill in a blank Lead ID (column A) from the row's demo link, or else its business name, when that names
+    exactly one lead that isn't already on the sheet. Fixes ``rows`` in place; returns the cell updates."""
+    blank = [i for i, r in enumerate(rows[1:], start=2) if r[1:2] and r[1].strip() and not r[0].strip().isdigit()]
+    if not blank:
+        return []
+    formulas = ws.get_all_values(value_render_option="FORMULA")  # the links behind "View demo" / "Send message"
+    taken = {r[0].strip() for r in rows[1:] if r and r[0].strip().isdigit()}
+    updates = []
+    for i in blank:
+        r, f = rows[i - 1], (formulas[i - 1] if i - 1 < len(formulas) else [])
+        cells = " ".join(f[4:7])
+        ids = {str(lead["id"]) for lead in conn.execute(
+            "SELECT id, demo_url FROM pk_leads WHERE demo_url IS NOT NULL AND name = ?", (r[1].strip(),))
+            if lead["demo_url"] in cells or quote(lead["demo_url"]) in cells}
+        if not ids:  # e.g. the demo link already says "expired": fall back to the name alone
+            ids = {str(x[0]) for x in conn.execute(
+                "SELECT id FROM pk_leads WHERE demo_url IS NOT NULL AND name = ?", (r[1].strip(),))}
+        if len(ids) == 1 and not ids & taken:
+            r[0] = ids.pop()
+            taken.add(r[0])
+            updates.append({"range": f"A{i}", "values": [[int(r[0])]]})
+    return updates
 
 
 def open_spreadsheet(sa_json: str, sheet_id: str):
