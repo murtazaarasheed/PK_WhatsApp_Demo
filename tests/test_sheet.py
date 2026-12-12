@@ -22,8 +22,12 @@ class FakeWorksheet:
 
     def batch_update(self, updates, value_input_option=None):
         for u in updates:
-            col, row = ord(u["range"][0]) - 65, int(u["range"][1:])
-            self.rows[row - 1][col] = str(u["values"][0][0])
+            start = u["range"].split(":")[0]
+            col, row = ord(start[0]) - 65, int(start[1:])
+            r = self.rows[row - 1]
+            for k, v in enumerate(u["values"][0]):
+                r += [""] * (col + k + 1 - len(r))
+                r[col + k] = str(v)
 
     def delete_rows(self, i):
         del self.rows[i - 1]
@@ -81,6 +85,28 @@ def test_blank_lead_id_is_repaired_from_the_demo_link(conn):
     counts = sheet.sync(conn, ws, NOW)
     assert [r[0] for r in ws.rows[1:]] == [str(a), str(b)] and counts["added"] == 0 and counts["read_back"] == 1
     assert conn.execute("SELECT status FROM pk_leads WHERE id = ?", (a,)).fetchone()[0] == "sent"
+
+
+def test_shifted_row_is_rewritten_in_place(conn):
+    a = ready(conn, "a")
+    ws = FakeWorksheet()
+    sheet.sync(conn, ws, NOW)
+    ws.set(a, "Status", "Sent")
+    ws.rows[1] = [""] + ws.rows[1]  # written one column to the right
+    sheet.sync(conn, ws, NOW)
+    assert len(ws.rows) == 2 and ws.rows[1][0] == str(a) and ws.rows[1][7] == "Sent" and ws.rows[1][11] == ""
+    assert conn.execute("SELECT status FROM pk_leads WHERE id = ?", (a,)).fetchone()[0] == "sent"
+
+
+def test_old_duplicate_is_merged_into_the_row_with_the_id(conn):
+    a = ready(conn, "a")
+    ws = FakeWorksheet()
+    sheet.sync(conn, ws, NOW)
+    old = list(ws.rows[1])
+    old[0], old[7], old[9] = "", "Sent", "spoke to owner"  # the original row, edited, that lost its ID
+    ws.rows.insert(1, old)
+    sheet.sync(conn, ws, NOW)
+    assert len(ws.rows) == 2 and ws.rows[1][0] == str(a) and ws.rows[1][7] == "Sent" and ws.rows[1][9] == "spoke to owner"
 
 
 def test_status_read_back_and_dnc(conn):

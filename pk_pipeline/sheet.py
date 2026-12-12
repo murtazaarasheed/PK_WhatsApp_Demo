@@ -73,15 +73,16 @@ def sync(conn: sqlite3.Connection, ws, now: Optional[datetime] = None) -> dict:
     counts = dict(read_back=0, expired=0, deleted=0, added=0)
     updates, deletes, on_sheet = [], [], set()
     rows = ws.get_all_values()
-    updates += _repair_ids(conn, ws, rows)
+    if _repair(conn, ws, rows):
+        rows = ws.get_all_values()
     # A business row without a readable Lead ID can't be matched: it would be appended again and Khadeeja's
     # status (even "Do not contact") never read back. Refuse to sync until the sheet is fixed.
-    bad = [(i, r[0]) for i, r in enumerate(rows[1:], start=2) if any(c.strip() for c in r[1:2]) and
+    bad = [(i, r) for i, r in enumerate(rows[1:], start=2) if any(c.strip() for c in r[1:]) and
            not r[0].strip().isdigit()]
     if bad:
         raise SheetError(f"Leads tab row(s) {', '.join(str(i) for i, _ in bad[:10])} have no Lead ID in column A "
-                         f"(found {bad[0][1]!r}) and it couldn't be worked out from the row. Nothing was synced. "
-                         f"Fix or delete those rows, then sync again.")
+                         f"and couldn't be matched to a lead (row {bad[0][0]} reads {[c for c in bad[0][1] if c][:6]}). "
+                         f"Nothing was synced. Fix or delete those rows, then sync again.")
     for i, r in enumerate(rows[1:], start=2):
         r = r + [""] * (len(HEADERS) - len(r))
         if not r[0].strip().isdigit():
@@ -125,29 +126,62 @@ def sync(conn: sqlite3.Connection, ws, now: Optional[datetime] = None) -> dict:
     return counts
 
 
-def _repair_ids(conn: sqlite3.Connection, ws, rows: list) -> list:
-    """Fill in a blank Lead ID (column A) from the row's demo link, or else its business name, when that names
-    exactly one lead that isn't already on the sheet. Fixes ``rows`` in place; returns the cell updates."""
-    blank = [i for i, r in enumerate(rows[1:], start=2) if r[1:2] and r[1].strip() and not r[0].strip().isdigit()]
+def _edits(r: list, off: int = 0) -> tuple:
+    """Khadeeja's Status, Date sent and Notes from a row whose columns sit ``off`` places to the right."""
+    r = r + [""] * (len(HEADERS) + off - len(r))
+    return r[7 + off].strip(), r[8 + off].strip(), r[9 + off].strip()
+
+
+def _untouched(e: tuple) -> bool:
+    return e[0] in ("", "To send") and not e[1] and not e[2]
+
+
+def _repair(conn: sqlite3.Connection, ws, rows: list) -> bool:
+    """Fix business rows with no Lead ID in column A, e.g. written a column to the right or left over from before
+    a duplicate fix. The lead is found from the demo link behind the row's cells, or else from a business name
+    that names exactly one lead with a demo. A row whose lead is already on the sheet is merged into that row
+    (Khadeeja's edits kept) and deleted; any other row is rewritten in the right columns. Returns True if the
+    sheet changed. Rows it can't place are left for sync to refuse."""
+    blank = [i for i, r in enumerate(rows[1:], start=2) if any(c.strip() for c in r[1:]) and not r[0].strip().isdigit()]
     if not blank:
-        return []
+        return False
     formulas = ws.get_all_values(value_render_option="FORMULA")  # the links behind "View demo" / "Send message"
-    taken = {r[0].strip() for r in rows[1:] if r and r[0].strip().isdigit()}
-    updates = []
+    where = {int(r[0]): i for i, r in enumerate(rows[1:], start=2) if r and r[0].strip().isdigit()}
+    with_demo = conn.execute("SELECT * FROM pk_leads WHERE demo_url IS NOT NULL").fetchall()
+    updates, deletes = [], []
     for i in blank:
-        r, f = rows[i - 1], (formulas[i - 1] if i - 1 < len(formulas) else [])
-        cells = " ".join(f[4:7])
-        ids = {str(lead["id"]) for lead in conn.execute(
-            "SELECT id, demo_url FROM pk_leads WHERE demo_url IS NOT NULL AND name = ?", (r[1].strip(),))
-            if lead["demo_url"] in cells or quote(lead["demo_url"]) in cells}
-        if not ids:  # e.g. the demo link already says "expired": fall back to the name alone
-            ids = {str(x[0]) for x in conn.execute(
-                "SELECT id FROM pk_leads WHERE demo_url IS NOT NULL AND name = ?", (r[1].strip(),))}
-        if len(ids) == 1 and not ids & taken:
-            r[0] = ids.pop()
-            taken.add(r[0])
-            updates.append({"range": f"A{i}", "values": [[int(r[0])]]})
-    return updates
+        r = rows[i - 1]
+        f = " ".join(formulas[i - 1]) if i - 1 < len(formulas) else ""
+        found = [x for x in with_demo if x["demo_url"] in f or quote(x["demo_url"]) in f]
+        if len(found) != 1:
+            cells = {c.strip() for c in r}
+            found = [x for x in with_demo if x["name"] in cells]
+        if len(found) != 1:
+            continue
+        lead = found[0]
+        off = r.index(lead["name"]) - 1 if lead["name"] in r else 0
+        mine = _edits(r, max(off, 0))
+        if lead["id"] in where:  # a duplicate: keep the row that has the ID
+            j = where[lead["id"]]
+            theirs = _edits(rows[j - 1])
+            if not _untouched(mine) and _untouched(theirs):
+                updates.append({"range": f"H{j}:J{j}", "values": [list(mine)]})
+            elif not _untouched(mine) and mine != theirs:
+                continue  # two different sets of edits: a person has to choose
+            deletes.append(i)
+        else:
+            row = new_row(lead) if lead["demo_built_at"] else [lead["id"], lead["name"]] + [""] * 9
+            row[7:10] = [mine[0] or "To send", mine[1], mine[2]]
+            if lead["demo_expired_at"]:
+                row[5] = "expired"
+            last = chr(64 + max(len(HEADERS), len(r)))
+            updates.append({"range": f"A{i}:{last}{i}", "values": [row + [""] * (len(r) - len(row))]})
+            where[lead["id"]] = i
+    if updates:
+        ws.batch_update(updates, value_input_option="USER_ENTERED")
+    for i in sorted(deletes, reverse=True):
+        ws.delete_rows(i)
+    return bool(updates or deletes)
 
 
 def open_spreadsheet(sa_json: str, sheet_id: str):
