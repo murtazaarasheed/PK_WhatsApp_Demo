@@ -36,12 +36,9 @@ def logs_dir() -> Path:
 
 
 def demos_dir() -> Path:
-    return path("DEMOS_REPO", "~/Documents/Nodeform_demos")
+    return path("DEMOS_REPO", "~/Documents/GitHub/Nodeform_demos")
 
 
 def demo_base_url() -> str:
     return env("DEMO_BASE_URL", "https://demo.nodeformlabs.co.uk").rstrip("/")
 
-
-def use_photos() -> bool:
-    return env("PK_USE_PHOTOS", "1") == "1"

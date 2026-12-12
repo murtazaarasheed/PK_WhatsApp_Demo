@@ -1,4 +1,4 @@
-"""Google Places API (New): Text Search and Place Photos, every request counted against the caps first."""
+"""Google Places API (New) Text Search, every request counted against the cap first."""
 from __future__ import annotations
 
 from typing import Optional
@@ -8,12 +8,11 @@ import requests
 from pk_pipeline.usage import CapReached, GoogleUsage
 
 SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
-PHOTO_URL = "https://places.googleapis.com/v1/{name}/media"
 # websiteUri and the phone numbers make this the Text Search Enterprise SKU (1,000 free a month);
 # the other fields are in the same SKU at no extra cost.
 FIELDS = ",".join("places." + f for f in (
     "id", "displayName", "businessStatus", "websiteUri", "nationalPhoneNumber", "internationalPhoneNumber",
-    "googleMapsUri", "primaryTypeDisplayName", "photos")) + ",nextPageToken"
+    "googleMapsUri", "primaryTypeDisplayName")) + ",nextPageToken"
 
 
 class PlacesError(Exception):
@@ -55,16 +54,6 @@ class PlacesClient:
         headers = {"X-Goog-Api-Key": self.api_key, "X-Goog-FieldMask": FIELDS}
         data = self._json(self._send("post", SEARCH_URL, json=body, headers=headers))
         return data.get("places", []) or [], data.get("nextPageToken") or ""
-
-    def photo(self, name: str, out_path: str, max_width: int = 1200) -> None:
-        """Download one place photo (Place Photos SKU, counted separately) to ``out_path``."""
-        if not self.api_key:
-            raise PlacesError("GOOGLE_MAPS_API_KEY is not set")
-        self.usage.take("photo")
-        resp = self._send("get", PHOTO_URL.format(name=name), params={"maxWidthPx": max_width},
-                          headers={"X-Goog-Api-Key": self.api_key})
-        with open(out_path, "wb") as f:
-            f.write(resp.content)
 
     def _send(self, method: str, url: str, **kwargs) -> requests.Response:
         try:

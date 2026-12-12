@@ -6,7 +6,6 @@ import json
 import logging
 import sys
 from datetime import datetime, timezone
-from typing import Optional
 
 from pk_pipeline import builder, config, expire, leads, runner, sheet
 from pk_pipeline.db import connect
@@ -21,10 +20,6 @@ def usage_for(conn, daily_limit: int = DEFAULT_DAILY_LIMIT) -> GoogleUsage:
 
 def places_for(conn, daily_limit: int = DEFAULT_DAILY_LIMIT) -> PlacesClient:
     return PlacesClient(config.env("GOOGLE_MAPS_API_KEY"), usage_for(conn, daily_limit))
-
-
-def photos_for(conn) -> Optional[PlacesClient]:
-    return places_for(conn) if config.use_photos() and config.env("GOOGLE_MAPS_API_KEY") else None
 
 
 def open_sheet():
@@ -89,7 +84,7 @@ def main(argv: list[str]) -> int:
         if builder.preflight() != "ok":
             print(runner.NOT_PRO + " (or Claude is not answering)")
             return 1
-        result = builder.build_one(conn, lead, demos, base, logs, photos_for(conn))
+        result = builder.build_one(conn, lead, demos, base, logs)
         print(result, conn.execute("SELECT demo_url, notes FROM pk_leads WHERE id = ?", (lead["id"],)).fetchone()[:])
         return 0 if result == "ok" else 1
     elif args.cmd == "preflight":
@@ -98,7 +93,7 @@ def main(argv: list[str]) -> int:
         return 0 if result == "ok" else 1
     elif args.cmd == "run":
         try:
-            summary = runner.run(conn, demos, base, logs, photos_for(conn),
+            summary = runner.run(conn, demos, base, logs,
                                  expire_enabled=config.env("PK_EXPIRE_ENABLED") == "1")
         except Exception as exc:  # noqa: BLE001 - tell Murtaza, launchd restarts the runner later
             runner.notify(f"Builder crashed: {exc}")

@@ -8,7 +8,7 @@ from pk_pipeline.usage import GoogleUsage
 def place(pid, name="Shop", status="OPERATIONAL", web="", intl="+92 300 1234567", national=""):
     return {"id": pid, "displayName": {"text": name}, "businessStatus": status, "websiteUri": web,
             "internationalPhoneNumber": intl, "nationalPhoneNumber": national,
-            "googleMapsUri": f"https://maps.google.com/?q={pid}", "photos": [{"name": f"places/{pid}/photos/a"}]}
+            "googleMapsUri": f"https://maps.google.com/?q={pid}"}
 
 
 class FakeClient:
@@ -53,7 +53,6 @@ def test_discover_filters(conn):
     assert set(rows) == {"known", "dnc", "social", "national"}
     assert rows["social"]["social_url"] == "https://m.facebook.com/alisalon"
     assert rows["national"]["wa_number"] == "923022222222"
-    assert rows["national"]["photo_names"] == '["places/national/photos/a"]'
     assert rows["dnc"]["status"] == "dnc" and rows["dnc"]["name"] == "Blocked"
     assert counts == dict(scanned=10, no_website=8, mobile=7, chains=3, new=2, duplicates=2, cap_reached=0)
 

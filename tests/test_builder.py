@@ -9,7 +9,7 @@ from pk_pipeline import builder, runner
 INIT_PRO = json.dumps({"type": "system", "subtype": "init", "apiKeySource": "none"})
 INIT_API = json.dumps({"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"})
 GOOD_HTML = ('<html><head><meta content="noindex, nofollow" name="robots"></head><body>'
-             '<div id="nf-demo-notice">Sample</div><a href="https://wa.me/923001234567">Chat</a></body></html>')
+             '<div class="notice" role="note"><p>Unofficial design concept by Nodeform Labs for Ali Salon.</p></div><a href="https://wa.me/923001234567">Chat</a></body></html>')
 
 
 def result(text):
@@ -51,8 +51,9 @@ def test_child_env_drops_billing_vars(monkeypatch):
 
 def test_fill_and_prompt(conn):
     lead = conn.execute("SELECT * FROM pk_leads WHERE id = ?", (add_lead(conn),)).fetchone()
-    text = builder.prompt_for(lead, None)
-    assert "Ali Salon" in text and "https://wa.me/923001234567" in text and "Photo of the business: (none)" in text
+    text = builder.prompt_for(lead)
+    assert "Ali Salon" in text and "https://wa.me/923001234567" in text and "Use no photos at all" in text
+    assert "Unofficial design concept by Nodeform Labs for Ali Salon. Not affiliated with or endorsed by Ali Salon." in text
     with pytest.raises(ValueError):
         builder.fill("{{NAME}} {{MISSING}}", {"NAME": "x"})
 

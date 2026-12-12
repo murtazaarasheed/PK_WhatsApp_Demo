@@ -8,17 +8,15 @@ website yet. Nodeform Labs ({{COMPANY_URL}}) publishes the demo to show the owne
 - Google Maps listing: {{MAPS_URL}}
 - WhatsApp / mobile: +{{WA_NUMBER}}
 - Social profile: {{SOCIAL_URL}}
-- Photo of the business: {{PHOTO}}
 
 ## Output
-Write the site into the current directory: `index.html`, plus `style.css` and small SVG files if you want them.
-No other files. No build step, no frameworks, no external JavaScript. Fonts from Google Fonts are fine.
+Write the site into the current directory: `index.html`, `style.css` and, if needed, a small `script.js`
+(menu toggle and the like; no network calls). No other files, no image files. No build step, no frameworks, no
+external JavaScript. Fonts from Google Fonts are fine. Use inline SVG for icons.
 
 ## Branding
 There is no brand to copy. Choose a palette and type that suit the category and a Pakistani high-street audience.
-If a photo is provided, you may LOOK at it for signage colours, style and what the business sells, but NEVER copy,
-embed, link or trace it: the site must contain no photos at all. Use a typographic wordmark of the business name,
-never an invented logo.
+Use no photos at all. Use a typographic wordmark of the business name, never an invented logo.
 
 ## Content
 - Write fresh, friendly English copy based ONLY on the name, category and area.
@@ -34,9 +32,14 @@ never an invented logo.
 
 ## Required, every site
 - In `<head>`: `<meta name="robots" content="noindex, nofollow">`.
-- A notice bar at the very top: `<div id="nf-demo-notice">` with the text "This is a free sample website made by
-  Nodeform Labs for {{NAME}}. It is not the business's official site." and a link to {{COMPANY_URL}}.
-- Footer: "Sample site by Nodeform Labs ({{COMPANY_URL}}). Business details from Google Maps."
+- The notice bar, first thing in `<body>`, exactly as below (HTML-escape the name, e.g. `&` as `&amp;`):
+  ```html
+  <div class="notice" role="note">
+    <p>Unofficial design concept by Nodeform Labs for {{NAME}}. Not affiliated with or endorsed by {{NAME}}. <a href="https://nodeformlabs.co.uk">Made by Nodeform Labs</a></p>
+  </div>
+  ```
+- In the footer, exactly: `<p class="concept">Concept design by Nodeform Labs — placeholder images; content for
+  illustration only. <a href="https://nodeformlabs.co.uk">nodeformlabs.co.uk</a></p>`
 - Any form must be non-functional: no `action` URL, and a note that it is a demo.
 - No analytics, trackers, pixels or cookies of any kind.
 

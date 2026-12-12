@@ -72,16 +72,10 @@ def test_no_request_when_cap_already_used():
     assert session.posts == 0
 
 
-def test_photo_counter_is_independent(tmp_path):
-    u = make(monthly_caps={"search": 0})
-    PlacesClient("key", u, session=FakeSession()).photo("places/x/photos/y", str(tmp_path / "a.jpg"))
-    assert (tmp_path / "a.jpg").read_bytes() == b"jpeg"
-    assert u.month("photo") == 1 and u.month("search") == 0
-
-
 def test_settings_cannot_raise_the_hard_cap():
-    u = make(monthly_caps={"search": 5000, "photo": 10})
-    assert u.caps == {"search": GOOGLE_TEXT_SEARCH_HARD_CAP, "photo": 10}
+    u = make(monthly_caps={"search": 5000})
+    assert u.caps == {"search": GOOGLE_TEXT_SEARCH_HARD_CAP}
+    assert make(monthly_caps={"search": 10}).caps == {"search": 10}
     u.conn.execute("INSERT INTO google_usage VALUES ('search', '2026-12-01', ?)", (GOOGLE_TEXT_SEARCH_HARD_CAP,))
     with pytest.raises(CapReached, match="monthly"):
         u.take("search")
@@ -103,5 +97,4 @@ def test_uk_searches_share_the_budget(tmp_path):
                   (json.dumps({"month": "2026-12", "month_count": 40}),))
     u = make(uk_db_path=str(uk))
     assert u.month("search") == 40 and u.remaining("search") == GOOGLE_TEXT_SEARCH_HARD_CAP - 40
-    assert u.month("photo") == 0
-    assert u.summary() == "Google searches this month: 40 / 950 · photos: 0 / 950"
+    assert u.summary() == "Google searches this month: 40 / 950"

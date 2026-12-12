@@ -46,7 +46,7 @@ def retention(conn: sqlite3.Connection, now: Optional[datetime] = None) -> int:
     """Blank Google content on leads that never became a conversation, 30 days after it was fetched.
     The place_id stays (allowed indefinitely), so the lead can be fetched again."""
     cur = conn.execute("""UPDATE pk_leads SET name = '', maps_url = NULL, wa_number = NULL, social_url = NULL,
-                            photo_names = NULL, updated_at = ?
+                            updated_at = ?
                           WHERE status IN ('new', 'build_failed') AND name <> '' AND google_fetched_at < ?""",
                        (now_iso(), _ago(GOOGLE_DATA_DAYS, now)))
     conn.commit()

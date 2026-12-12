@@ -4,21 +4,21 @@ Everything runs on the Mac: searches, builds, git pushes, sheet sync. Do the ste
 
 ## 1. Install
 ```bash
-git clone https://github.com/murtazaarasheed/PK_WhatsApp_Demo ~/Documents/PK_WhatsApp_Demo
+git clone https://github.com/murtazaarasheed/PK_WhatsApp_Demo ~/Documents/GitHub/PK_WhatsApp_Demo
 ```
 ```bash
-cd ~/Documents/PK_WhatsApp_Demo && python3 -m pip install -r requirements.txt
+cd ~/Documents/GitHub/PK_WhatsApp_Demo && python3 -m pip install -r requirements.txt
 ```
 ```bash
 cp .env.example .env
 ```
 Fill in `.env`: `GOOGLE_MAPS_API_KEY`, `SALES_WORKFLOW_DB` (full path to Sales_Workflow's `data/sales_agent.db`),
-`DEMOS_REPO` (your local Nodeform_demos clone). Never put `ANTHROPIC_API_KEY` in it.
+`DEMOS_REPO` (already set to `/Users/murtazarashid/Documents/GitHub/Nodeform_demos`). Never put `ANTHROPIC_API_KEY` in it.
 
 ## 2. Google free tier (plan §4)
 - Google Cloud Console → APIs & Services → Places API (New) → Quotas: *SearchTextRequest per day* = 40,
-  *GetPhotoMedia per day* = 40. Optional: a $1 budget alert on the billing account.
-- Check: `python3 -m pk_pipeline usage` prints `Google searches this month: N / 950 · photos: M / 950`
+  *GetPhotoMedia per day* = 0 (the pipeline never fetches photos). Optional: a $1 budget alert on the billing account.
+- Check: `python3 -m pk_pipeline usage` prints `Google searches this month: N / 950`
   (N includes UK searches when `SALES_WORKFLOW_DB` is set).
 
 ## 3. First real search (plan §5 check: one request)

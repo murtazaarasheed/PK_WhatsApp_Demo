@@ -13,15 +13,14 @@ from zoneinfo import ZoneInfo
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
-# Hard monthly caps, below the free 1,000 Enterprise requests (50 spare for miscounts).
-# Settings may lower these but can never raise them.
+# Hard monthly cap, below the free 1,000 Text Search Enterprise requests (50 spare for miscounts).
+# Settings may lower it but can never raise it. Place Photos are never fetched.
 GOOGLE_TEXT_SEARCH_HARD_CAP = 950
-GOOGLE_PHOTO_HARD_CAP = 950
-HARD_CAPS = {"search": GOOGLE_TEXT_SEARCH_HARD_CAP, "photo": GOOGLE_PHOTO_HARD_CAP}
+HARD_CAPS = {"search": GOOGLE_TEXT_SEARCH_HARD_CAP}
 DEFAULT_DAILY_LIMIT = 30
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS google_usage (
-  kind TEXT NOT NULL,   -- search | photo
+  kind TEXT NOT NULL,   -- search
   day TEXT NOT NULL,    -- Pacific-time date, YYYY-MM-DD
   count INTEGER NOT NULL,
   PRIMARY KEY (kind, day)
@@ -84,5 +83,4 @@ class GoogleUsage:
         self.conn.commit()
 
     def summary(self) -> str:
-        return (f"Google searches this month: {self.month('search')} / {self.caps['search']} · "
-                f"photos: {self.month('photo')} / {self.caps['photo']}")
+        return f"Google searches this month: {self.month('search')} / {self.caps['search']}"

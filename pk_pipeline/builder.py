@@ -14,14 +14,14 @@ from pathlib import Path
 from typing import Optional
 
 from pk_pipeline.db import now_iso, update_lead
-from pk_pipeline.places import PlacesClient, PlacesError
-from pk_pipeline.usage import CapReached
 
 log = logging.getLogger(__name__)
 
 PK_MODEL = "sonnet"  # one-page sites don't need the largest model; change after reviewing the first demos
 COMPANY_URL = "https://nodeformlabs.co.uk"
 TEMPLATE = Path(__file__).with_name("build_prompt_pk.md")
+# Fixed part of the notice bar every Nodeform demo carries (same as the UK demos).
+NOTICE = "Unofficial design concept by Nodeform Labs for "
 BUILD_TIMEOUT = 30 * 60
 # Any of these makes `claude -p` bill API credits instead of the Pro subscription.
 BILLING_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
@@ -91,12 +91,11 @@ def fill(template: str, values: dict) -> str:
     return template
 
 
-def prompt_for(lead, photo: Optional[Path]) -> str:
+def prompt_for(lead) -> str:
     return fill(TEMPLATE.read_text(), {
         "NAME": lead["name"], "CATEGORY": lead["category"] or "", "AREA": lead["area"] or "",
         "CITY": lead["city"] or "", "MAPS_URL": lead["maps_url"] or "", "WA_NUMBER": lead["wa_number"],
-        "SOCIAL_URL": lead["social_url"] or "(none)", "PHOTO": str(photo) if photo else "(none)",
-        "COMPANY_URL": COMPANY_URL})
+        "SOCIAL_URL": lead["social_url"] or "(none)", "COMPANY_URL": COMPANY_URL})
 
 
 def check_site(site: Path, wa_number: str) -> list[str]:
@@ -107,7 +106,7 @@ def check_site(site: Path, wa_number: str) -> list[str]:
     problems = []
     if not any("robots" in t.lower() and "noindex" in t.lower() for t in re.findall(r"<meta[^>]*>", html, re.I)):
         problems.append("no noindex meta")
-    if 'id="nf-demo-notice"' not in html:
+    if 'class="notice"' not in html or NOTICE not in html:
         problems.append("no demo notice bar")
     if f"wa.me/{wa_number}" not in html:
         problems.append("no WhatsApp link")
@@ -116,7 +115,7 @@ def check_site(site: Path, wa_number: str) -> list[str]:
     if re.search(r"<form[^>]+action\s*=\s*[\"']?\s*https?:", html, re.I):
         problems.append("form posts to a URL")
     if any(p.suffix.lower() in RASTER for p in site.rglob("*")):
-        problems.append("image files in the site (photos must not be copied)")
+        problems.append("image files in the site (demos use no photos)")
     return problems
 
 
@@ -128,8 +127,7 @@ def next_lead(conn: sqlite3.Connection):
     return conn.execute("SELECT * FROM pk_leads WHERE status = 'new' AND name <> '' ORDER BY id LIMIT 1").fetchone()
 
 
-def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: Path,
-              photos: Optional[PlacesClient] = None) -> str:
+def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: Path) -> str:
     """Build, check, commit and push one demo. Returns 'ok', 'fail', 'usage_limit' or 'billing'."""
     slug = slug_for(lead)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -137,27 +135,11 @@ def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: 
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     update_lead(conn, lead["id"], status="building")
-
-    photo = None
-    names = json.loads(lead["photo_names"] or "[]")
-    if photos is not None and names:
-        photo = logs / "pk_photos" / f"{slug}.jpg"
-        photo.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            photos.photo(names[0], str(photo))
-        except (CapReached, PlacesError) as exc:
-            log.info("no photo for %s: %s", slug, exc)
-            photo = None
     args = ["--model", PK_MODEL, "--output-format", "stream-json", "--verbose", "--allowedTools", "Read,Write,Edit"]
-    if photo:
-        args += ["--add-dir", str(photo.parent)]
     try:
-        code, out = claude(args, prompt_for(lead, photo), cwd=work)
+        code, out = claude(args, prompt_for(lead), cwd=work)
     except subprocess.TimeoutExpired:
         code, out = 1, "build timed out"
-    finally:
-        if photo:
-            photo.unlink(missing_ok=True)  # Google photos are used once and never kept
     (logs / "builds").mkdir(parents=True, exist_ok=True)
     (logs / "builds" / f"{slug}-{stamp}.jsonl").write_text(out)
 

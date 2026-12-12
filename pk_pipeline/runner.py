@@ -8,10 +8,9 @@ import subprocess
 import time
 from datetime import date
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable
 
 from pk_pipeline import builder, expire
-from pk_pipeline.places import PlacesClient
 
 log = logging.getLogger(__name__)
 WAIT_SECONDS = 30 * 60
@@ -42,7 +41,7 @@ def wait_for_claude(stop: Path, sleep: Callable[[float], None]) -> bool:
             return False
 
 
-def run(conn: sqlite3.Connection, demos: Path, base_url: str, logs: Path, photos: Optional[PlacesClient] = None,
+def run(conn: sqlite3.Connection, demos: Path, base_url: str, logs: Path,
         expire_enabled: bool = False, sleep: Callable[[float], None] = time.sleep) -> dict:
     stop = logs / "STOP"
     summary = dict(built=0, failed=0, waits=0, stopped="")
@@ -68,7 +67,7 @@ def run(conn: sqlite3.Connection, demos: Path, base_url: str, logs: Path, photos
         lead = builder.next_lead(conn)
         if lead is None:
             break
-        result = builder.build_one(conn, lead, demos, base_url, logs, photos)
+        result = builder.build_one(conn, lead, demos, base_url, logs)
         log.info("lead %s: %s", lead["id"], result)
         if result == "ok":
             summary["built"] += 1

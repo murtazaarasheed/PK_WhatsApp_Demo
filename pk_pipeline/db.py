@@ -14,7 +14,6 @@ CREATE TABLE IF NOT EXISTS pk_leads (
   maps_url TEXT,                           -- googleMapsUri
   wa_number TEXT,                          -- E.164 without +, e.g. 923001234567
   social_url TEXT,                         -- websiteUri when it is only Facebook/Instagram/etc.
-  photo_names TEXT,                        -- JSON list, used once at build time
   status TEXT NOT NULL DEFAULT 'new',      -- new | building | demo_ready | build_failed | sent | replied
                                            -- | interested | won | lost | dnc
   demo_url TEXT, demo_slug TEXT, demo_built_at TEXT,

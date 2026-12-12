@@ -1,7 +1,6 @@
 """Find Pakistani small businesses with no website and a mobile (WhatsApp) number (plan §5)."""
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from collections import Counter
@@ -82,16 +81,15 @@ def discover(conn: sqlite3.Connection, client: PlacesClient, city: str, areas: l
             counts["chains"] += 1
             continue
         website = p.get("websiteUri") or ""
-        photos = json.dumps([x["name"] for x in (p.get("photos") or [])[:2] if x.get("name")])
         row = (place_id, p["displayName"]["text"], category, area, city, p.get("googleMapsUri", ""), wa,
-               website if social_only(website) else "", photos, now, now, now)
+               website if social_only(website) else "", now, now, now)
         # A row blanked by the retention rule is filled in again; anything else was skipped above.
         conn.execute("""INSERT INTO pk_leads(place_id, name, category, area, city, maps_url, wa_number, social_url,
-                          photo_names, google_fetched_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                          google_fetched_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)
                         ON CONFLICT(place_id) DO UPDATE SET name = excluded.name, category = excluded.category,
                           area = excluded.area, city = excluded.city, maps_url = excluded.maps_url,
                           wa_number = excluded.wa_number, social_url = excluded.social_url,
-                          photo_names = excluded.photo_names, google_fetched_at = excluded.google_fetched_at,
+                          google_fetched_at = excluded.google_fetched_at,
                           updated_at = excluded.updated_at
                         WHERE pk_leads.name = '' AND pk_leads.status <> 'dnc'""", row)
         counts["new"] += 1
