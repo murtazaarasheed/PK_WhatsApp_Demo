@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote
 
+import pytest
+
 from conftest import add_lead
 from pk_pipeline import leads, sheet
 from test_leads import FakeClient, place
@@ -15,7 +17,7 @@ class FakeWorksheet:
     def get_all_values(self):
         return [list(r) for r in self.rows]
 
-    def append_rows(self, rows, value_input_option=None):
+    def append_rows(self, rows, value_input_option=None, table_range=None):
         self.rows += [[str(x) for x in r] for r in rows]
 
     def batch_update(self, updates, value_input_option=None):
@@ -48,6 +50,23 @@ def test_append_and_message(conn):
     text = unquote(row[6].split("?text=")[1].split('"')[0])
     assert text.startswith("Hi Ali Salon team!") and "https://demo.example/a/" in text and "reply STOP" in text
     assert sheet.sync(conn, ws, NOW)["added"] == 0  # not added twice
+
+
+def test_repeated_sync_never_duplicates(conn):
+    ready(conn, "a")
+    ws = FakeWorksheet()
+    for _ in range(3):
+        sheet.sync(conn, ws, NOW)
+    assert len(ws.rows) == 2
+
+
+def test_row_without_lead_id_stops_sync(conn):
+    ready(conn, "a")
+    ws = FakeWorksheet()
+    ws.rows.append(["", "Ali Salon", "beauty salon"] + [""] * 8)  # e.g. shifted or pasted by hand
+    with pytest.raises(sheet.SheetError, match="row\\(s\\) 2 have no Lead ID"):
+        sheet.sync(conn, ws, NOW)
+    assert len(ws.rows) == 2  # nothing appended
 
 
 def test_status_read_back_and_dnc(conn):

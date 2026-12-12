@@ -42,6 +42,10 @@ HOW_TO = [
 ]
 
 
+class SheetError(Exception):
+    pass
+
+
 def _link(url: str, label: str) -> str:
     return f'=HYPERLINK("{url.replace(chr(34), "%22")}","{label}")'
 
@@ -68,7 +72,15 @@ def sync(conn: sqlite3.Connection, ws, now: Optional[datetime] = None) -> dict:
     delete_before = (now - timedelta(days=DELETE_AFTER_DAYS)).replace(microsecond=0).isoformat()
     counts = dict(read_back=0, expired=0, deleted=0, added=0)
     updates, deletes, on_sheet = [], [], set()
-    for i, r in enumerate(ws.get_all_values()[1:], start=2):
+    rows = ws.get_all_values()
+    # A business row without a readable Lead ID can't be matched: it would be appended again and Khadeeja's
+    # status (even "Do not contact") never read back. Refuse to sync until the sheet is fixed.
+    bad = [(i, r[0]) for i, r in enumerate(rows[1:], start=2) if any(c.strip() for c in r[1:2]) and
+           not r[0].strip().isdigit()]
+    if bad:
+        raise SheetError(f"Leads tab row(s) {', '.join(str(i) for i, _ in bad[:10])} have no Lead ID in column A "
+                         f"(found {bad[0][1]!r}). Nothing was synced. Fix or delete those rows, then sync again.")
+    for i, r in enumerate(rows[1:], start=2):
         r = r + [""] * (len(HEADERS) - len(r))
         if not r[0].strip().isdigit():
             continue
@@ -106,7 +118,7 @@ def sync(conn: sqlite3.Connection, ws, now: Optional[datetime] = None) -> dict:
         "SELECT * FROM pk_leads WHERE status = 'demo_ready' AND demo_url IS NOT NULL AND demo_expired_at IS NULL "
         "ORDER BY demo_built_at, id") if lead["id"] not in on_sheet]
     if new:
-        ws.append_rows(new, value_input_option="USER_ENTERED")
+        ws.append_rows(new, value_input_option="USER_ENTERED", table_range="A1")  # always start at column A
     counts["added"] = len(new)
     return counts
 

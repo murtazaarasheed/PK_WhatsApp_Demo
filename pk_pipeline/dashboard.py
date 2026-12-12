@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # streamlit run
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from pk_pipeline import config, leads  # noqa: E402
+from pk_pipeline import config, leads, sheet  # noqa: E402
 from pk_pipeline.__main__ import do_sync, places_for, usage_for  # noqa: E402
 from pk_pipeline.db import connect  # noqa: E402
 
@@ -96,6 +96,9 @@ st.write(f"Last sync: {last.read_text() if last.exists() else 'never'}")
 if config.env("PK_SHEET_ID"):
     st.markdown(f"[Open the sheet](https://docs.google.com/spreadsheets/d/{config.env('PK_SHEET_ID')})")
     if st.button("Sync now"):
-        st.success(do_sync(conn))
+        try:
+            st.success(do_sync(conn))
+        except sheet.SheetError as exc:
+            st.error(str(exc))
 else:
     st.warning("PK_SHEET_ID is not set in .env")
