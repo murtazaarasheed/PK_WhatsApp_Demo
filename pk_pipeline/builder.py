@@ -69,8 +69,12 @@ def preflight() -> str:
         return "wait"
     source, result = stream_info(out)
     if source != "none":
+        log.warning("preflight: apiKeySource is %r, not 'none' (the Pro login)", source)
         return "billing"
-    return "ok" if result.strip() == "OK" else "wait"
+    if result.strip().rstrip(".") == "OK":
+        return "ok"
+    log.warning("preflight: Claude did not reply OK. Its reply: %r. End of its output: %r", result[:200], out[-500:])
+    return "wait"
 
 
 def slugify(text: str) -> str:
