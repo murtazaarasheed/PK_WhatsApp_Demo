@@ -1,10 +1,12 @@
 import json
+import sqlite3
 import subprocess
 
 import pytest
 
 from conftest import add_lead
-from pk_pipeline import builder, runner
+from pk_pipeline import builder, leads, runner
+from pk_pipeline.db import connect, set_setting
 
 INIT_PRO = json.dumps({"type": "system", "subtype": "init", "apiKeySource": "none"})
 INIT_API = json.dumps({"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"})
@@ -59,11 +61,30 @@ def test_fill_and_prompt(conn):
 
 
 def test_next_lead_order_skips_blank_and_others(conn):
+    set_setting(conn, "build_queued_only", "0")
     add_lead(conn, "a", status="demo_ready")
     add_lead(conn, "b", name="")
     second = add_lead(conn, "c")
     add_lead(conn, "d")
     assert builder.next_lead(conn)["id"] == second
+
+
+def test_queued_only_is_the_default(conn):
+    add_lead(conn, "a")
+    later = add_lead(conn, "b")
+    assert builder.queued_only(conn) and builder.next_lead(conn) is None
+    leads.queue_build(conn, [later])
+    assert builder.next_lead(conn)["id"] == later
+    set_setting(conn, "build_queued_only", "0")
+    assert builder.next_lead(conn)["id"] == later - 1
+
+
+def test_old_database_gets_queued_at(tmp_path):
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as c:
+        c.execute("CREATE TABLE pk_leads (id INTEGER PRIMARY KEY, place_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL,"
+                  " status TEXT NOT NULL DEFAULT 'new')")
+    assert "queued_at" in {r[1] for r in connect(path).execute("PRAGMA table_info(pk_leads)")}
 
 
 def test_check_site(tmp_path):
@@ -113,30 +134,37 @@ def test_bad_site_fails_and_is_kept_for_review(conn, repo, tmp_path, monkeypatch
     assert list((tmp_path / "logs" / "failed").iterdir())
 
 
-def test_runner_waits_out_usage_limit(conn, repo, tmp_path, monkeypatch):
+def queue_all(conn):
+    leads.queue_build(conn, [r[0] for r in conn.execute("SELECT id FROM pk_leads")])
+
+
+def test_runner_stops_at_usage_limit_and_keeps_lead_queued(conn, repo, tmp_path, monkeypatch):
     add_lead(conn, "a")
     add_lead(conn, "b")
-    preflights = iter(["wait", "ok", "wait", "ok"])
-    monkeypatch.setattr(builder, "preflight", lambda: next(preflights))
-    outcomes = iter(["usage_limit", "ok", "ok"])
+    queue_all(conn)
+    monkeypatch.setattr(builder, "preflight", lambda: "ok")
+    out = f"{INIT_PRO}\n" + json.dumps({"type": "result", "is_error": True, "result": "Something we never saw"})
+    monkeypatch.setattr(builder, "claude", fake_claude(out, html=""))
+    summary = runner.run(conn, repo, "https://d", tmp_path / "logs")
+    assert summary == dict(built=0, failed=0, stopped=runner.LIMIT)
+    assert [r[0] for r in conn.execute("SELECT status FROM pk_leads")] == ["new", "new"]
+    assert builder.next_lead(conn) is not None  # still queued for the next run
 
-    def fake_build(conn, lead, *a):
-        r = next(outcomes)
-        conn.execute("UPDATE pk_leads SET status = ? WHERE id = ?", ("new" if r == "usage_limit" else "demo_ready",
-                                                                     lead["id"]))
-        return r
-    monkeypatch.setattr(builder, "build_one", fake_build)
-    sleeps = []
-    summary = runner.run(conn, repo, "https://d", tmp_path / "logs", sleep=sleeps.append)
-    assert summary == dict(built=2, failed=0, waits=1, stopped="") and len(sleeps) == 2
+
+def test_runner_does_not_start_at_usage_limit(conn, repo, tmp_path, monkeypatch):
+    add_lead(conn)
+    queue_all(conn)
+    monkeypatch.setattr(builder, "preflight", lambda: "wait")
+    monkeypatch.setattr(builder, "build_one", lambda *a: pytest.fail("must not build"))
+    assert runner.run(conn, repo, "https://d", tmp_path / "logs")["stopped"] == runner.LIMIT
 
 
 def test_runner_stops_when_not_on_pro(conn, repo, tmp_path, monkeypatch):
     add_lead(conn)
+    queue_all(conn)
     monkeypatch.setattr(builder, "preflight", lambda: "billing")
     monkeypatch.setattr(builder, "build_one", lambda *a: pytest.fail("must not build"))
-    assert runner.run(conn, repo, "https://d", tmp_path / "logs", sleep=lambda s: None)["stopped"] == \
-        "Claude not available (see notification)"
+    assert runner.run(conn, repo, "https://d", tmp_path / "logs")["stopped"] == runner.NOT_PRO
 
 
 def test_expired_login_stops_and_keeps_lead_queued(conn, repo, tmp_path, monkeypatch):
@@ -146,6 +174,15 @@ def test_expired_login_stops_and_keeps_lead_queued(conn, repo, tmp_path, monkeyp
     lead = conn.execute("SELECT * FROM pk_leads WHERE id = ?", (add_lead(conn),)).fetchone()
     assert builder.build_one(conn, lead, repo, "https://d", tmp_path / "logs") == "login"
     assert conn.execute("SELECT status FROM pk_leads").fetchone()[0] == "new"
-    sleeps = []
-    summary = runner.run(conn, repo, "https://d", tmp_path / "logs", sleep=sleeps.append)
-    assert summary["stopped"] == "Claude not available (see notification)" and not sleeps
+    assert runner.run(conn, repo, "https://d", tmp_path / "logs")["stopped"] == runner.LOGIN
+
+
+def test_runner_builds_queue_then_stops(conn, repo, tmp_path, monkeypatch):
+    add_lead(conn, "a")
+    add_lead(conn, "b")
+    leads.queue_build(conn, [2])
+    monkeypatch.setattr(builder, "preflight", lambda: "ok")
+    monkeypatch.setattr(builder, "claude", fake_claude(f"{INIT_PRO}\n{result('RESULT: ok')}"))
+    assert runner.run(conn, repo, "https://d", tmp_path / "logs") == dict(built=1, failed=0, stopped="")
+    rows = dict(conn.execute("SELECT id, status FROM pk_leads").fetchall())
+    assert rows == {1: "new", 2: "demo_ready"}  # the unqueued lead was left alone

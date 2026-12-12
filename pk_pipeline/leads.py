@@ -104,7 +104,8 @@ def mark_dnc(conn: sqlite3.Connection, ids: list[int]) -> None:
 
 def queue_build(conn: sqlite3.Connection, ids: list[int]) -> int:
     """Queue (or re-queue) leads for a demo build. Do-not-contact leads are never queued."""
-    cur = conn.executemany("UPDATE pk_leads SET status = 'new', notes = NULL, updated_at = ? "
-                           "WHERE id = ? AND status <> 'dnc' AND name <> ''", [(now_iso(), i) for i in ids])
+    now = now_iso()
+    cur = conn.executemany("UPDATE pk_leads SET status = 'new', notes = NULL, queued_at = ?, updated_at = ? "
+                           "WHERE id = ? AND status <> 'dnc' AND name <> ''", [(now, now, i) for i in ids])
     conn.commit()
     return cur.rowcount

@@ -1,21 +1,22 @@
-"""Continuous builder (plan §7.4): one build at a time until leads run out or a STOP file appears.
-A Claude usage limit means wait and retry, never pay; anything but the Pro login stops the run."""
+"""Continuous builder (plan §7.4): one build at a time until the queue is empty or a STOP file appears.
+The run stops as soon as Claude is unavailable: Pro usage limit, any error Claude reports, an expired login, or
+anything but the Pro login. It never retries on its own; launchd or the dashboard starts the next run."""
 from __future__ import annotations
 
 import logging
 import sqlite3
 import subprocess
-import time
 from datetime import date
 from pathlib import Path
-from typing import Callable
 
 from pk_pipeline import builder, expire
 
 log = logging.getLogger(__name__)
-WAIT_SECONDS = 30 * 60
 NOT_PRO = "Claude is not on the Pro login — stopped to avoid charges"
 LOGIN = "Claude login expired — run claude, then /login, then restart the builder"
+LIMIT = "Claude Pro usage limit reached (or Claude reported an error) — builder stopped, lead kept in the queue"
+PREFLIGHT = {"billing": NOT_PRO, "login": LOGIN, "wait": LIMIT}
+STOPS = {"billing": NOT_PRO, "login": LOGIN, "usage_limit": LIMIT}
 
 
 def notify(message: str) -> None:
@@ -27,27 +28,13 @@ def notify(message: str) -> None:
         pass
 
 
-def wait_for_claude(stop: Path, sleep: Callable[[float], None]) -> bool:
-    """True once Claude answers on the Pro login; False if it is not on the Pro login or STOP appears."""
-    while True:
-        result = builder.preflight()
-        if result == "ok":
-            return True
-        if result in ("billing", "login"):
-            notify(NOT_PRO if result == "billing" else LOGIN)
-            return False
-        log.info("Claude usage limit or not answering: waiting 30 minutes")
-        sleep(WAIT_SECONDS)
-        if stop.exists():
-            return False
-
-
-def run(conn: sqlite3.Connection, demos: Path, base_url: str, logs: Path,
-        expire_enabled: bool = False, sleep: Callable[[float], None] = time.sleep) -> dict:
+def run(conn: sqlite3.Connection, demos: Path, base_url: str, logs: Path, expire_enabled: bool = False) -> dict:
     stop = logs / "STOP"
-    summary = dict(built=0, failed=0, waits=0, stopped="")
-    if not wait_for_claude(stop, sleep):
-        summary["stopped"] = "STOP file" if stop.exists() else "Claude not available (see notification)"
+    summary = dict(built=0, failed=0, stopped="")
+    check = builder.preflight()
+    if check != "ok":
+        notify(PREFLIGHT[check])
+        summary["stopped"] = PREFLIGHT[check]
         return summary
     builder.git(demos, "pull", "-q", "--ff-only")
     if builder.git(demos, "status", "--porcelain").strip():
@@ -74,19 +61,10 @@ def run(conn: sqlite3.Connection, demos: Path, base_url: str, logs: Path,
             summary["built"] += 1
         elif result == "fail":
             summary["failed"] += 1
-        elif result == "billing":
-            notify(NOT_PRO)
-            summary["stopped"] = "not on the Pro login"
+        else:
+            notify(STOPS[result])
+            summary["stopped"] = STOPS[result]
             break
-        elif result == "login":
-            notify(LOGIN)
-            summary["stopped"] = "Claude login expired"
-            break
-        else:  # usage_limit: the lead is still 'new'
-            summary["waits"] += 1
-            if not wait_for_claude(stop, sleep):
-                summary["stopped"] = "STOP file" if stop.exists() else "Claude not available (see notification)"
-                break
     if stop.exists() and not summary["stopped"]:
         summary["stopped"] = "STOP file"
     log.info("run summary: %s", summary)

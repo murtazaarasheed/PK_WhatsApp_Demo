@@ -10,9 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # streamlit run
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from pk_pipeline import config, leads, sheet  # noqa: E402
+from pk_pipeline import builder, config, leads, sheet  # noqa: E402
 from pk_pipeline.__main__ import do_sync, places_for, usage_for  # noqa: E402
-from pk_pipeline.db import connect  # noqa: E402
+from pk_pipeline.db import connect, set_setting  # noqa: E402
 
 CATEGORIES = ["beauty salon", "barber", "restaurant", "café", "bakery", "tailor", "boutique", "dental clinic",
               "pharmacy", "gym", "tuition centre", "mobile repair", "car workshop", "real estate agent",
@@ -72,9 +72,14 @@ if a2.button("Queue for demo build / rebuild", disabled=not selected):
 
 # --- C. Demo builds ------------------------------------------------------------------------------------------
 st.header("Demo builds")
-waiting = conn.execute("SELECT COUNT(*) FROM pk_leads WHERE status = 'new' AND name <> ''").fetchone()[0]
+only = st.toggle("Only build leads I queued", value=builder.queued_only(conn),
+                 help="On: the builder (here and the scheduled runs) builds only leads you queued in the table above. "
+                      "Off: it builds every new lead it found.")
+if only != builder.queued_only(conn):
+    set_setting(conn, "build_queued_only", "1" if only else "0")
+waiting = conn.execute(f"SELECT COUNT(*) FROM pk_leads WHERE {builder.waiting_sql(conn)}").fetchone()[0]
 running = subprocess.run(["pgrep", "-f", "pk_pipeline run"], capture_output=True).returncode == 0
-st.write(f"**{waiting}** leads waiting for a demo · builder is **{'running' if running else 'stopped'}**")
+st.write(f"**{waiting}** {'queued ' if only else ''}leads waiting for a demo · builder is **{'running' if running else 'stopped'}**")
 stop = logs / "STOP"
 b1, b2 = st.columns(2)
 if b1.button("Start continuous builder", disabled=running):

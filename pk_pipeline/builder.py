@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from pk_pipeline.db import now_iso, update_lead
+from pk_pipeline.db import get_setting, now_iso, update_lead
 
 log = logging.getLogger(__name__)
 
@@ -45,9 +45,9 @@ def claude(args: list[str], prompt: str, cwd: Optional[Path] = None, timeout: in
     return p.returncode, p.stdout + p.stderr
 
 
-def stream_info(output: str) -> tuple[Optional[str], str]:
-    """(apiKeySource from the init line, final result text) from stream-json output."""
-    source, result = None, ""
+def stream_info(output: str) -> tuple[Optional[str], str, bool]:
+    """(apiKeySource from the init line, final result text, whether Claude reported an error)."""
+    source, result, is_error = None, "", False
     for line in output.splitlines():
         try:
             obj = json.loads(line)
@@ -57,20 +57,20 @@ def stream_info(output: str) -> tuple[Optional[str], str]:
             if source is None and "apiKeySource" in obj:
                 source = obj["apiKeySource"]
             if obj.get("type") == "result":
-                result = str(obj.get("result") or "")
-    return source, result
+                result, is_error = str(obj.get("result") or ""), bool(obj.get("is_error"))
+    return source, result, is_error
 
 
 def preflight() -> str:
-    """'ok', 'billing' (not on the Pro login: stop, never retry), 'login' (login expired: stop until Murtaza
-    logs in again) or 'wait' (usage limit or not answering)."""
+    """'ok', 'billing' (not on the Pro login), 'login' (login expired) or 'wait' (usage limit or not
+    answering). Anything but 'ok' stops the run."""
     try:
         _, out = claude(["--model", "haiku", "--output-format", "stream-json", "--verbose"],
                         "Reply with exactly: OK", timeout=300)
     except (OSError, subprocess.TimeoutExpired) as exc:
         log.warning("preflight could not run claude: %s", exc)
         return "wait"
-    source, result = stream_info(out)
+    source, result, _ = stream_info(out)
     if source != "none":
         log.warning("preflight: apiKeySource is %r, not 'none' (the Pro login)", source)
         return "billing"
@@ -133,12 +133,22 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
 
 
+def queued_only(conn: sqlite3.Connection) -> bool:
+    """Dashboard setting: build only leads queued with "Queue for demo build" (default), or every new lead."""
+    return get_setting(conn, "build_queued_only", "1") == "1"
+
+
+def waiting_sql(conn: sqlite3.Connection) -> str:
+    return "status = 'new' AND name <> ''" + (" AND queued_at IS NOT NULL" if queued_only(conn) else "")
+
+
 def next_lead(conn: sqlite3.Connection):
-    return conn.execute("SELECT * FROM pk_leads WHERE status = 'new' AND name <> '' ORDER BY id LIMIT 1").fetchone()
+    return conn.execute(f"SELECT * FROM pk_leads WHERE {waiting_sql(conn)} ORDER BY id LIMIT 1").fetchone()
 
 
 def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: Path) -> str:
-    """Build, check, commit and push one demo. Returns 'ok', 'fail', 'usage_limit', 'login' or 'billing'."""
+    """Build, check, commit and push one demo. Returns 'ok', 'fail', 'usage_limit', 'login' or 'billing'.
+    'usage_limit' covers any error Claude itself reports: the lead stays queued and the run must stop."""
     slug = slug_for(lead)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     work = logs / "work" / slug
@@ -153,7 +163,7 @@ def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: 
     (logs / "builds").mkdir(parents=True, exist_ok=True)
     (logs / "builds" / f"{slug}-{stamp}.jsonl").write_text(out)
 
-    source, result = stream_info(out)
+    source, result, is_error = stream_info(out)
     if source != "none":
         (logs / "STOP").touch()
         return _fail(conn, lead, work, logs, stamp, f"not on the Pro login (apiKeySource={source})", "billing")
@@ -163,7 +173,7 @@ def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: 
         shutil.rmtree(work, ignore_errors=True)
         update_lead(conn, lead["id"], status="new")
         return "login"
-    if last != "RESULT: ok" and USAGE_LIMIT.search(out):
+    if last != "RESULT: ok" and (is_error or USAGE_LIMIT.search(out)):
         shutil.rmtree(work, ignore_errors=True)
         update_lead(conn, lead["id"], status="new")  # never failed because of a usage limit
         return "usage_limit"
@@ -178,7 +188,7 @@ def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: 
         git(demos, "commit", "-q", "-m", f"PK demo: {slug}")
     git(demos, "push", "-q")
     update_lead(conn, lead["id"], status="demo_ready", demo_slug=slug, demo_url=f"{base_url}/{slug}/",
-                demo_built_at=now_iso(), demo_expired_at=None, notes=None)
+                demo_built_at=now_iso(), demo_expired_at=None, notes=None, queued_at=None)
     return "ok"
 
 
@@ -186,6 +196,6 @@ def _fail(conn, lead, work: Path, logs: Path, stamp: str, reason: str, outcome: 
     failed = logs / "failed" / f"{work.name}-{stamp}"
     failed.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(work), str(failed))
-    update_lead(conn, lead["id"], status="build_failed", notes=reason)
+    update_lead(conn, lead["id"], status="build_failed", notes=reason, queued_at=None)
     log.warning("build failed for %s: %s", work.name, reason)
     return outcome

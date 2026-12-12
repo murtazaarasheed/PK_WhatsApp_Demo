@@ -19,10 +19,12 @@ CREATE TABLE IF NOT EXISTS pk_leads (
   demo_url TEXT, demo_slug TEXT, demo_built_at TEXT,
   demo_expired_at TEXT,                    -- set when the demo is removed (§9)
   sent_at TEXT, notes TEXT,
+  queued_at TEXT,                          -- set by "Queue for demo build"
   google_fetched_at TEXT NOT NULL,         -- for the retention rule (§9)
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_pk_leads_status ON pk_leads(status);
+CREATE TABLE IF NOT EXISTS pk_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -36,7 +38,20 @@ def connect(path: str | Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), timeout=30)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    if "queued_at" not in {r[1] for r in conn.execute("PRAGMA table_info(pk_leads)")}:  # databases made before it
+        conn.execute("ALTER TABLE pk_leads ADD COLUMN queued_at TEXT")
     return conn
+
+
+def get_setting(conn: sqlite3.Connection, key: str, default: str) -> str:
+    row = conn.execute("SELECT value FROM pk_settings WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute("INSERT INTO pk_settings(key, value) VALUES (?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+    conn.commit()
 
 
 def update_lead(conn: sqlite3.Connection, lead_id: int, **fields) -> None:

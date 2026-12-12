@@ -56,6 +56,11 @@ launchd/install.sh
 ```
 Installs the builder (02:00 and every 6 hours; it exits if already running) and the sheet sync (every 15 minutes).
 Start or stop the builder from the web page any time. Log: `logs/pk-run-DATE.log`.
+- By default it builds only leads you ticked and queued with **Queue for demo build / rebuild**. Turn off
+  **Only build leads I queued** (Demo builds section) to let it build every new lead it found.
+- It stops as soon as Claude is unavailable: the Pro usage limit, any error Claude reports, an expired login, or
+  anything but the Pro login. You get a Mac notification; the lead stays queued. It never retries on its own: the
+  next scheduled start (02:00 or 6 hours later) or the Start button runs it again.
 
 ## 8. Expiry (plan §9)
 ```bash
