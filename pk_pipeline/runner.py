@@ -15,6 +15,7 @@ from pk_pipeline import builder, expire
 log = logging.getLogger(__name__)
 WAIT_SECONDS = 30 * 60
 NOT_PRO = "Claude is not on the Pro login — stopped to avoid charges"
+LOGIN = "Claude login expired — run claude, then /login, then restart the builder"
 
 
 def notify(message: str) -> None:
@@ -32,8 +33,8 @@ def wait_for_claude(stop: Path, sleep: Callable[[float], None]) -> bool:
         result = builder.preflight()
         if result == "ok":
             return True
-        if result == "billing":
-            notify(NOT_PRO)
+        if result in ("billing", "login"):
+            notify(NOT_PRO if result == "billing" else LOGIN)
             return False
         log.info("Claude usage limit or not answering: waiting 30 minutes")
         sleep(WAIT_SECONDS)
@@ -46,7 +47,7 @@ def run(conn: sqlite3.Connection, demos: Path, base_url: str, logs: Path,
     stop = logs / "STOP"
     summary = dict(built=0, failed=0, waits=0, stopped="")
     if not wait_for_claude(stop, sleep):
-        summary["stopped"] = "not on the Pro login" if not stop.exists() else "STOP file"
+        summary["stopped"] = "STOP file" if stop.exists() else "Claude not available (see notification)"
         return summary
     builder.git(demos, "pull", "-q", "--ff-only")
     if builder.git(demos, "status", "--porcelain").strip():
@@ -77,10 +78,14 @@ def run(conn: sqlite3.Connection, demos: Path, base_url: str, logs: Path,
             notify(NOT_PRO)
             summary["stopped"] = "not on the Pro login"
             break
+        elif result == "login":
+            notify(LOGIN)
+            summary["stopped"] = "Claude login expired"
+            break
         else:  # usage_limit: the lead is still 'new'
             summary["waits"] += 1
             if not wait_for_claude(stop, sleep):
-                summary["stopped"] = "not on the Pro login" if not stop.exists() else "STOP file"
+                summary["stopped"] = "STOP file" if stop.exists() else "Claude not available (see notification)"
                 break
     if stop.exists() and not summary["stopped"]:
         summary["stopped"] = "STOP file"

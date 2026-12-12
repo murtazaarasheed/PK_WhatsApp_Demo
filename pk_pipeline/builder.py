@@ -27,6 +27,8 @@ BUILD_TIMEOUT = 30 * 60
 BILLING_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
                 "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX")
 USAGE_LIMIT = re.compile(r"usage limit|limit reached|hit your limit|limit will reset", re.I)
+# An expired or missing login does not fix itself: stop and tell Murtaza instead of waiting.
+LOGIN_EXPIRED = re.compile(r"failed to authenticate|oauth session expired|not logged in|please run /login", re.I)
 TRACKERS = re.compile(r"googletagmanager|google-analytics|gtag\(|connect\.facebook\.net|fbq\(|hotjar|clarity\.ms"
                       r"|plausible\.io|segment\.(com|io)", re.I)
 RASTER = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
@@ -60,7 +62,8 @@ def stream_info(output: str) -> tuple[Optional[str], str]:
 
 
 def preflight() -> str:
-    """'ok', 'billing' (not on the Pro login: stop, never retry) or 'wait' (usage limit or not answering)."""
+    """'ok', 'billing' (not on the Pro login: stop, never retry), 'login' (login expired: stop until Murtaza
+    logs in again) or 'wait' (usage limit or not answering)."""
     try:
         _, out = claude(["--model", "haiku", "--output-format", "stream-json", "--verbose"],
                         "Reply with exactly: OK", timeout=300)
@@ -73,6 +76,9 @@ def preflight() -> str:
         return "billing"
     if result.strip().rstrip(".") == "OK":
         return "ok"
+    if LOGIN_EXPIRED.search(result):
+        log.warning("preflight: Claude login expired: %s", result[:200])
+        return "login"
     log.warning("preflight: Claude did not reply OK. Its reply: %r. End of its output: %r", result[:200], out[-500:])
     return "wait"
 
@@ -132,7 +138,7 @@ def next_lead(conn: sqlite3.Connection):
 
 
 def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: Path) -> str:
-    """Build, check, commit and push one demo. Returns 'ok', 'fail', 'usage_limit' or 'billing'."""
+    """Build, check, commit and push one demo. Returns 'ok', 'fail', 'usage_limit', 'login' or 'billing'."""
     slug = slug_for(lead)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     work = logs / "work" / slug
@@ -153,6 +159,10 @@ def build_one(conn: sqlite3.Connection, lead, demos: Path, base_url: str, logs: 
         return _fail(conn, lead, work, logs, stamp, f"not on the Pro login (apiKeySource={source})", "billing")
     lines = result.strip().splitlines()
     last = lines[-1].strip() if lines else ""
+    if last != "RESULT: ok" and LOGIN_EXPIRED.search(result):
+        shutil.rmtree(work, ignore_errors=True)
+        update_lead(conn, lead["id"], status="new")
+        return "login"
     if last != "RESULT: ok" and USAGE_LIMIT.search(out):
         shutil.rmtree(work, ignore_errors=True)
         update_lead(conn, lead["id"], status="new")  # never failed because of a usage limit

@@ -85,7 +85,7 @@ def main(argv: list[str]) -> int:
             print("lead is do-not-contact or has no data")
             return 1
         if builder.preflight() != "ok":
-            print(runner.NOT_PRO + " (or Claude is not answering)")
+            print("Claude is not ready on the Pro login: run python3 -m pk_pipeline preflight for the reason")
             return 1
         result = builder.build_one(conn, lead, demos, base, logs)
         print(result, conn.execute("SELECT demo_url, notes FROM pk_leads WHERE id = ?", (lead["id"],)).fetchone()[:])
@@ -103,7 +103,7 @@ def main(argv: list[str]) -> int:
             raise
         if config.env("PK_SHEET_ID"):
             print(do_sync(conn))
-        return 1 if summary["stopped"] == "not on the Pro login" else 0
+        return 1 if summary["stopped"] not in ("", "STOP file") else 0
     elif args.cmd == "sync":
         print(do_sync(conn))
     elif args.cmd == "sheet-setup":

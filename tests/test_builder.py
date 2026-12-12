@@ -136,4 +136,16 @@ def test_runner_stops_when_not_on_pro(conn, repo, tmp_path, monkeypatch):
     monkeypatch.setattr(builder, "preflight", lambda: "billing")
     monkeypatch.setattr(builder, "build_one", lambda *a: pytest.fail("must not build"))
     assert runner.run(conn, repo, "https://d", tmp_path / "logs", sleep=lambda s: None)["stopped"] == \
-        "not on the Pro login"
+        "Claude not available (see notification)"
+
+
+def test_expired_login_stops_and_keeps_lead_queued(conn, repo, tmp_path, monkeypatch):
+    out = f"{INIT_PRO}\n{result('Failed to authenticate: OAuth session expired and could not be refreshed')}"
+    monkeypatch.setattr(builder, "claude", fake_claude(out, html=""))
+    assert builder.preflight() == "login"
+    lead = conn.execute("SELECT * FROM pk_leads WHERE id = ?", (add_lead(conn),)).fetchone()
+    assert builder.build_one(conn, lead, repo, "https://d", tmp_path / "logs") == "login"
+    assert conn.execute("SELECT status FROM pk_leads").fetchone()[0] == "new"
+    sleeps = []
+    summary = runner.run(conn, repo, "https://d", tmp_path / "logs", sleep=sleeps.append)
+    assert summary["stopped"] == "Claude not available (see notification)" and not sleeps
