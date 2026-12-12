@@ -66,6 +66,9 @@ def main(argv: list[str]) -> int:
     if args.cmd == "usage":
         print(usage_for(conn).summary())
     elif args.cmd == "discover":
+        if not config.env("GOOGLE_MAPS_API_KEY"):
+            print(f"GOOGLE_MAPS_API_KEY is not set: add it to {config.ROOT / '.env'}", file=sys.stderr)
+            return 1
         queries, most = leads.plan_run(args.city, split(args.areas), split(args.categories), args.pages)
         usage = usage_for(conn)
         print(f"{queries} queries, up to {most} of {usage.remaining('search')} remaining Google searches")
